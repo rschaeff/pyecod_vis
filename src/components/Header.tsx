@@ -110,6 +110,12 @@ export default function Header() {
                   Archaea
                 </Link>
                 <Link
+                  href="/plm-candidates"
+                  className="bg-purple-600 hover:bg-purple-700 px-4 py-2 rounded transition-colors"
+                >
+                  pLM F-candidates
+                </Link>
+                <Link
                   href="/stats"
                   className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded transition-colors"
                 >

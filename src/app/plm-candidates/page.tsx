@@ -1,0 +1,200 @@
+'use client';
+
+/**
+ * pLM F-candidates: queue of candidate new F-groups from the fgroup_plm_2027 pipeline (spec4, Phase 8D).
+ * Groups of .0 domains that the embedding model could not assign to an existing F-group, grouped within their
+ * T-group. Default order: groups that sit close to an existing F-group (possible missed assignments) first,
+ * then by size x ATLAS support.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { DECISIONS, PlmGroupRow, PlmRun } from '@/lib/plm-types';
+
+interface Summary { t_group: string; groups: number; decided: number; near_existing: number }
+interface ApiResponse { run: PlmRun; groups: PlmGroupRow[]; total: number; summary: Summary[] }
+
+const PAGE = 50;
+const LABEL: Record<string, string> = {
+  new_f: 'New F-group', existing_f: 'Existing F-group', split: 'Split', problem: 'Problem', unsure: 'Unsure',
+};
+
+export default function PlmCandidatesPage() {
+  const [data, setData] = useState<ApiResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [tGroup, setTGroup] = useState('');
+  const [status, setStatus] = useState('all');
+  const [nearExisting, setNearExisting] = useState('');
+  const [flagged, setFlagged] = useState(false);
+  const [minSize, setMinSize] = useState(3);
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('priority');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const q = new URLSearchParams({
+      limit: String(PAGE), offset: String((page - 1) * PAGE), status, sort_by: sortBy, sort_order: sortOrder,
+    });
+    if (tGroup) q.set('t_group', tGroup);
+    if (nearExisting) q.set('near_existing', nearExisting);
+    if (flagged) q.set('flagged', 'true');
+    if (minSize > 3) q.set('min_size', String(minSize));
+    if (search.trim()) q.set('search', search.trim());
+    try {
+      const r = await fetch(`/api/curation/plm-candidates?${q}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      setData(j);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [page, tGroup, status, nearExisting, flagged, minSize, search, sortBy, sortOrder]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setPage(1); }, [tGroup, status, nearExisting, flagged, minSize, search, sortBy, sortOrder]);
+
+  const sortOn = (col: string) => {
+    if (sortBy === col) setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    else { setSortBy(col); setSortOrder('desc'); }
+  };
+  const arrow = (col: string) => (sortBy !== col ? <span className="text-gray-300 ml-1">↕</span>
+    : <span className="ml-1">{sortOrder === 'asc' ? '↑' : '↓'}</span>);
+
+  const totalGroups = data?.summary.reduce((a, s) => a + s.groups, 0) ?? 0;
+  const decided = data?.summary.reduce((a, s) => a + s.decided, 0) ?? 0;
+  const nearTotal = data?.summary.reduce((a, s) => a + s.near_existing, 0) ?? 0;
+  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1;
+
+  return (
+    <div className="container mx-auto px-4 py-6">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-gray-900">pLM F-group candidates</h1>
+        <p className="text-gray-600 mt-1 max-w-4xl">
+          Groups of unclassified (.0) domains that protein-language-model embeddings could not assign to an existing
+          F-group with 95% precision, clustered within their T-group. Decide for each group whether it is a new F-group,
+          belongs to an existing one, should be split, or is a problem. Decisions are recorded only; nothing is applied to ECOD.
+        </p>
+        {data && <p className="text-xs text-gray-400 mt-1">Run {data.run.run_id} · loaded {new Date(data.run.loaded_at).toLocaleDateString()}</p>}
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div className="bg-white rounded-lg shadow border p-4">
+          <div className="text-2xl font-bold">{totalGroups.toLocaleString()}</div>
+          <div className="text-sm text-gray-500">Candidate groups</div>
+        </div>
+        <div className="bg-white rounded-lg shadow border p-4">
+          <div className="text-2xl font-bold">{decided.toLocaleString()}</div>
+          <div className="text-sm text-gray-500">With a decision</div>
+        </div>
+        <button className={`text-left rounded-lg shadow border p-4 ${nearExisting === 'true' ? 'ring-2 ring-amber-400 bg-amber-50' : 'bg-amber-50 hover:ring-2 ring-amber-300'}`}
+          onClick={() => setNearExisting(nearExisting === 'true' ? '' : 'true')}>
+          <div className="text-2xl font-bold text-amber-700">{nearTotal.toLocaleString()}</div>
+          <div className="text-sm text-amber-700">Close to an existing F-group (possible missed assignment)</div>
+        </button>
+        <button className={`text-left rounded-lg shadow border p-4 ${flagged ? 'ring-2 ring-red-400 bg-red-50' : 'bg-red-50 hover:ring-2 ring-red-300'}`}
+          onClick={() => setFlagged(!flagged)}>
+          <div className="text-2xl font-bold text-red-700">{data?.summary.find((s) => s.t_group === '2008.1.1')?.groups ?? 0}</div>
+          <div className="text-sm text-red-700">In a flagged T-group (2008.1.1)</div>
+        </button>
+      </div>
+
+      <div className="bg-white rounded-lg shadow border p-4 mb-4 flex flex-wrap gap-4 items-end">
+        <label className="text-sm">T-group<br />
+          <select className="border rounded px-2 py-1" value={tGroup} onChange={(e) => setTGroup(e.target.value)}>
+            <option value="">All</option>
+            {data?.summary.map((s) => <option key={s.t_group} value={s.t_group}>{s.t_group} ({s.groups})</option>)}
+          </select>
+        </label>
+        <label className="text-sm">Status<br />
+          <select className="border rounded px-2 py-1" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="all">All</option>
+            <option value="undecided">Undecided</option>
+            <option value="decided">Decided</option>
+            <option value="disagreement">Curators disagree</option>
+            {DECISIONS.map((d) => <option key={d} value={d}>{LABEL[d]}</option>)}
+          </select>
+        </label>
+        <label className="text-sm">Close to existing F<br />
+          <select className="border rounded px-2 py-1" value={nearExisting} onChange={(e) => setNearExisting(e.target.value)}>
+            <option value="">Any</option><option value="true">Yes</option><option value="false">No</option>
+          </select>
+        </label>
+        <label className="text-sm">Min size<br />
+          <input type="number" min={3} className="border rounded px-2 py-1 w-20" value={minSize}
+            onChange={(e) => setMinSize(Math.max(3, parseInt(e.target.value) || 3))} />
+        </label>
+        <label className="text-sm flex-1 min-w-48">Search (group or nearest F)<br />
+          <input className="border rounded px-2 py-1 w-full" value={search} placeholder="e.g. 11.1.1.103"
+            onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        <button className="text-sm text-blue-600 hover:underline" onClick={() => { setSortBy('priority'); setSortOrder('desc'); }}>
+          Default order
+        </button>
+      </div>
+
+      {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded p-3 mb-4">{error}</div>}
+
+      <div className="bg-white rounded-lg shadow border overflow-x-auto">
+        <table className="min-w-full text-sm">
+          <thead className="bg-gray-50 text-gray-600">
+            <tr>
+              <th className="px-3 py-2 text-left cursor-pointer" onClick={() => sortOn('group_key')}>Group{arrow('group_key')}</th>
+              <th className="px-3 py-2 text-left cursor-pointer" onClick={() => sortOn('t_group')}>T-group{arrow('t_group')}</th>
+              <th className="px-3 py-2 text-right cursor-pointer" onClick={() => sortOn('size')}>Reps{arrow('size')}</th>
+              <th className="px-3 py-2 text-right cursor-pointer" onClick={() => sortOn('atlas_support')}>ATLAS{arrow('atlas_support')}</th>
+              <th className="px-3 py-2 text-left">Nearest existing F-group</th>
+              <th className="px-3 py-2 text-right cursor-pointer" onClick={() => sortOn('nearest_f_share')}>Consistency{arrow('nearest_f_share')}</th>
+              <th className="px-3 py-2 text-right cursor-pointer" onClick={() => sortOn('median_s1')}>Similarity{arrow('median_s1')}</th>
+              <th className="px-3 py-2 text-left">Flags</th>
+              <th className="px-3 py-2 text-left cursor-pointer" onClick={() => sortOn('n_curators')}>Decisions{arrow('n_curators')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && !data && <tr><td colSpan={9} className="px-3 py-6 text-center text-gray-400">Loading…</td></tr>}
+            {data?.groups.map((g) => (
+              <tr key={g.id} className="border-t hover:bg-blue-50">
+                <td className="px-3 py-2 font-mono"><Link className="text-blue-700 hover:underline" href={`/plm-candidates/${g.id}`}>{g.group_key}</Link></td>
+                <td className="px-3 py-2" title={g.t_name ?? ''}>{g.t_group}</td>
+                <td className="px-3 py-2 text-right">{g.size}<span className="text-gray-400 text-xs"> ({g.n_pdb} PDB)</span></td>
+                <td className="px-3 py-2 text-right">{g.atlas_support_distinct.toLocaleString()}</td>
+                <td className="px-3 py-2"><span className="font-mono">{g.nearest_f ?? '–'}</span>
+                  {g.nearest_f_name && <span className="text-gray-500"> {g.nearest_f_name}</span>}</td>
+                <td className="px-3 py-2 text-right">{g.nearest_f_share != null ? `${Math.round(g.nearest_f_share * 100)}%` : '–'}</td>
+                <td className="px-3 py-2 text-right">{g.median_s1 != null ? g.median_s1.toFixed(3) : '–'}</td>
+                <td className="px-3 py-2 space-x-1">
+                  {g.near_existing && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">close to existing</span>}
+                  {g.flags.filter((f) => f.startsWith('t_flagged')).map((f) => <span key={f} className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-xs">flagged T</span>)}
+                </td>
+                <td className="px-3 py-2">
+                  {g.n_curators === 0 ? <span className="text-gray-400">–</span> : (
+                    <span className={g.agreement ? '' : 'text-red-700'}>
+                      {Array.from(new Set(g.decisions)).map((d) => LABEL[d] ?? d).join(' / ')}
+                      <span className="text-gray-400 text-xs"> ({g.n_curators})</span>
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {data && data.groups.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-gray-400">No groups match these filters</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex items-center justify-between mt-4 text-sm">
+        <span className="text-gray-500">{data ? `${data.total.toLocaleString()} groups` : ''}</span>
+        <div className="space-x-2">
+          <button className="px-3 py-1 border rounded disabled:opacity-40" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <span>Page {page} of {pages}</span>
+          <button className="px-3 py-1 border rounded disabled:opacity-40" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+          <a className="ml-4 text-blue-600 hover:underline" href="/api/curation/plm-candidates/export">Export decisions (TSV)</a>
+        </div>
+      </div>
+    </div>
+  );
+}
