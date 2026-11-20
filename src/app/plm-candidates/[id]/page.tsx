@@ -102,6 +102,7 @@ export default function PlmCandidateDetail() {
     <div className="container mx-auto px-4 py-6 space-y-6">
       <div>
         <Link href="/plm-candidates" className="text-sm text-blue-600 hover:underline">← Candidate groups</Link>
+        <Link href="/plm-candidates/methods" className="text-sm text-blue-600 hover:underline ml-4">Methods</Link>
         <h1 className="text-2xl font-bold mt-1 font-mono">{g.group_key}</h1>
         <p className="text-gray-600">T-group {g.t_group}{g.t_name ? ` · ${g.t_name}` : ''}</p>
         <div className="flex flex-wrap gap-2 mt-2 text-xs">

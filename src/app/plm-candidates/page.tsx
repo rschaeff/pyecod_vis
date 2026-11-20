@@ -85,6 +85,7 @@ export default function PlmCandidatesPage() {
           belongs to an existing one, should be split, or is a problem. The view opens on the novel shortlist: groups more
           likely to be new families than missed assignments. Decisions are recorded only; nothing is applied to ECOD.
         </p>
+        <p className="mt-1"><Link href="/plm-candidates/methods" className="text-sm text-blue-600 hover:underline">How these candidates were made, and how to judge them →</Link></p>
         {data && <p className="text-xs text-gray-400 mt-1">Run {data.run.run_id} · loaded {new Date(data.run.loaded_at).toLocaleDateString()}</p>}
       </div>
 
