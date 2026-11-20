@@ -11,7 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { DECISIONS, PlmGroupRow, PlmRun } from '@/lib/plm-types';
 
-interface Summary { t_group: string; groups: number; decided: number; near_existing: number }
+interface Summary { t_group: string; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number }
 interface ApiResponse { run: PlmRun; groups: PlmGroupRow[]; total: number; summary: Summary[] }
 
 const PAGE = 50;
@@ -28,6 +28,7 @@ export default function PlmCandidatesPage() {
   const [status, setStatus] = useState('all');
   const [nearExisting, setNearExisting] = useState('');
   const [flagged, setFlagged] = useState(false);
+  const [shortlist, setShortlist] = useState(true);
   const [minSize, setMinSize] = useState(3);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState('priority');
@@ -41,6 +42,7 @@ export default function PlmCandidatesPage() {
     if (tGroup) q.set('t_group', tGroup);
     if (nearExisting) q.set('near_existing', nearExisting);
     if (flagged) q.set('flagged', 'true');
+    if (shortlist) q.set('shortlist', 'true');
     if (minSize > 3) q.set('min_size', String(minSize));
     if (search.trim()) q.set('search', search.trim());
     try {
@@ -54,10 +56,10 @@ export default function PlmCandidatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, tGroup, status, nearExisting, flagged, minSize, search, sortBy, sortOrder]);
+  }, [page, tGroup, status, nearExisting, flagged, shortlist, minSize, search, sortBy, sortOrder]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setPage(1); }, [tGroup, status, nearExisting, flagged, minSize, search, sortBy, sortOrder]);
+  useEffect(() => { setPage(1); }, [tGroup, status, nearExisting, flagged, shortlist, minSize, search, sortBy, sortOrder]);
 
   const sortOn = (col: string) => {
     if (sortBy === col) setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
@@ -69,6 +71,8 @@ export default function PlmCandidatesPage() {
   const totalGroups = data?.summary.reduce((a, s) => a + s.groups, 0) ?? 0;
   const decided = data?.summary.reduce((a, s) => a + s.decided, 0) ?? 0;
   const nearTotal = data?.summary.reduce((a, s) => a + s.near_existing, 0) ?? 0;
+  const slTotal = data?.summary.reduce((a, s) => a + s.shortlist, 0) ?? 0;
+  const slDecided = data?.summary.reduce((a, s) => a + s.shortlist_decided, 0) ?? 0;
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1;
 
   return (
@@ -78,27 +82,30 @@ export default function PlmCandidatesPage() {
         <p className="text-gray-600 mt-1 max-w-4xl">
           Groups of unclassified (.0) domains that protein-language-model embeddings could not assign to an existing
           F-group with 95% precision, clustered within their T-group. Decide for each group whether it is a new F-group,
-          belongs to an existing one, should be split, or is a problem. Decisions are recorded only; nothing is applied to ECOD.
+          belongs to an existing one, should be split, or is a problem. The view opens on the novel shortlist: groups more
+          likely to be new families than missed assignments. Decisions are recorded only; nothing is applied to ECOD.
         </p>
         {data && <p className="text-xs text-gray-400 mt-1">Run {data.run.run_id} · loaded {new Date(data.run.loaded_at).toLocaleDateString()}</p>}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white rounded-lg shadow border p-4">
-          <div className="text-2xl font-bold">{totalGroups.toLocaleString()}</div>
-          <div className="text-sm text-gray-500">Candidate groups</div>
-        </div>
-        <div className="bg-white rounded-lg shadow border p-4">
-          <div className="text-2xl font-bold">{decided.toLocaleString()}</div>
-          <div className="text-sm text-gray-500">With a decision</div>
-        </div>
+        <button className={`text-left rounded-lg shadow border p-4 ${shortlist ? 'ring-2 ring-purple-500 bg-purple-50' : 'bg-purple-50 hover:ring-2 ring-purple-300'}`}
+          onClick={() => setShortlist(!shortlist)}>
+          <div className="text-2xl font-bold text-purple-800">{slTotal.toLocaleString()} <span className="text-sm font-normal">({slDecided} decided)</span></div>
+          <div className="text-sm text-purple-800">Novel shortlist: far from every known F-group, ≥ 5 reps, ≥ 10 ATLAS supporters</div>
+        </button>
+        <button className={`text-left rounded-lg shadow border p-4 ${!shortlist ? 'ring-2 ring-gray-400 bg-white' : 'bg-white hover:ring-2 ring-gray-300'}`}
+          onClick={() => setShortlist(false)}>
+          <div className="text-2xl font-bold">{totalGroups.toLocaleString()} <span className="text-sm font-normal">({decided} decided)</span></div>
+          <div className="text-sm text-gray-500">All candidate groups</div>
+        </button>
         <button className={`text-left rounded-lg shadow border p-4 ${nearExisting === 'true' ? 'ring-2 ring-amber-400 bg-amber-50' : 'bg-amber-50 hover:ring-2 ring-amber-300'}`}
-          onClick={() => setNearExisting(nearExisting === 'true' ? '' : 'true')}>
+          onClick={() => { setShortlist(false); setNearExisting(nearExisting === 'true' ? '' : 'true'); }}>
           <div className="text-2xl font-bold text-amber-700">{nearTotal.toLocaleString()}</div>
           <div className="text-sm text-amber-700">Close to an existing F-group (possible missed assignment)</div>
         </button>
         <button className={`text-left rounded-lg shadow border p-4 ${flagged ? 'ring-2 ring-red-400 bg-red-50' : 'bg-red-50 hover:ring-2 ring-red-300'}`}
-          onClick={() => setFlagged(!flagged)}>
+          onClick={() => { setShortlist(false); setFlagged(!flagged); }}>
           <div className="text-2xl font-bold text-red-700">{data?.summary.find((s) => s.t_group === '2008.1.1')?.groups ?? 0}</div>
           <div className="text-sm text-red-700">In a flagged T-group (2008.1.1)</div>
         </button>
@@ -168,6 +175,7 @@ export default function PlmCandidatesPage() {
                 <td className="px-3 py-2 text-right">{g.nearest_f_share != null ? `${Math.round(g.nearest_f_share * 100)}%` : '–'}</td>
                 <td className="px-3 py-2 text-right">{g.median_s1 != null ? g.median_s1.toFixed(3) : '–'}</td>
                 <td className="px-3 py-2 space-x-1">
+                  {g.flags.includes('novel_shortlist') && <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs">shortlist</span>}
                   {g.near_existing && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">close to existing</span>}
                   {g.flags.filter((f) => f.startsWith('t_flagged')).map((f) => <span key={f} className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-xs">flagged T</span>)}
                 </td>

@@ -101,10 +101,11 @@ export default function PlmCandidateDetail() {
   return (
     <div className="container mx-auto px-4 py-6 space-y-6">
       <div>
-        <Link href="/plm-candidates" className="text-sm text-blue-600 hover:underline">← All candidate groups</Link>
+        <Link href="/plm-candidates" className="text-sm text-blue-600 hover:underline">← Candidate groups</Link>
         <h1 className="text-2xl font-bold mt-1 font-mono">{g.group_key}</h1>
         <p className="text-gray-600">T-group {g.t_group}{g.t_name ? ` · ${g.t_name}` : ''}</p>
         <div className="flex flex-wrap gap-2 mt-2 text-xs">
+          {(g.flags as string[]).includes('novel_shortlist') && <span className="px-2 py-1 rounded bg-purple-100 text-purple-800">Novel shortlist: far from every known F-group, with independent ATLAS support</span>}
           {g.near_existing && <span className="px-2 py-1 rounded bg-amber-100 text-amber-800">Close to an existing F-group: possible missed assignment</span>}
           {(g.flags as string[]).filter((f) => f.startsWith('t_flagged')).map((f) => (
             <span key={f} className="px-2 py-1 rounded bg-red-100 text-red-800">Flagged T-group: v296 new families here were often matched to existing F-groups</span>))}

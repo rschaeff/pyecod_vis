@@ -4,7 +4,7 @@
  * Candidate new F-groups of the active pLM run (fgroup_plm_2027 spec4), with filters, sort, paging and
  * summary counts. Read-only. T- and F-group names joined from ecod_rep.cluster.
  *
- * Query params: t_group, status (all | undecided | decided | disagreement | <decision>), near_existing (true|false),
+ * Query params: shortlist (true|false: the novel shortlist, flag novel_shortlist), t_group, status (all | undecided | decided | disagreement | <decision>), near_existing (true|false),
  * flagged (true), min_size, min_atlas, search (group_key / nearest_f), sort_by, sort_order, limit, offset
  */
 
@@ -46,6 +46,9 @@ export async function GET(request: NextRequest) {
     const ne = sp.get('near_existing');
     if (ne === 'true' || ne === 'false') add('g.near_existing = ?', ne === 'true');
     if (sp.get('flagged') === 'true') cond.push(`EXISTS (SELECT 1 FROM unnest(g.flags) f WHERE f LIKE 't_flagged:%')`);
+    const sl = sp.get('shortlist');
+    if (sl === 'true') cond.push(`'novel_shortlist' = ANY(g.flags)`);
+    else if (sl === 'false') cond.push(`NOT ('novel_shortlist' = ANY(g.flags))`);
     const minSize = parseInt(sp.get('min_size') || '0');
     if (minSize > 0) add('g.size >= ?', minSize);
     const minAtlas = parseInt(sp.get('min_atlas') || '0');
@@ -91,9 +94,11 @@ export async function GET(request: NextRequest) {
     );
     const total = await query<{ n: number }>(`SELECT count(*)::int AS n ${from}`, params);
 
-    const summary = await query<{ t_group: string; groups: number; decided: number; near_existing: number }>(
+    const summary = await query<{ t_group: string; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number }>(
       `SELECT g.t_group, count(*)::int AS groups, count(d.group_fk)::int AS decided,
-              count(*) FILTER (WHERE g.near_existing)::int AS near_existing
+              count(*) FILTER (WHERE g.near_existing)::int AS near_existing,
+              count(*) FILTER (WHERE 'novel_shortlist' = ANY(g.flags))::int AS shortlist,
+              count(d.group_fk) FILTER (WHERE 'novel_shortlist' = ANY(g.flags))::int AS shortlist_decided
        FROM ecod_curation.plm_fcand_group g
        LEFT JOIN (SELECT DISTINCT group_fk FROM ecod_curation.plm_fcand_decision) d ON d.group_fk = g.id
        WHERE g.run_fk = $1 GROUP BY g.t_group ORDER BY g.t_group`,
