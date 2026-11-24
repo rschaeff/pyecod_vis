@@ -9,12 +9,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import DomainStructureViewer from '@/components/DomainStructureViewer';
+import ExtLinks from '@/components/ExtLinks';
+import SequencePanel from '@/components/SequencePanel';
+import { domainLinks, uniprotLinks } from '@/lib/plm-links';
 import { DECISIONS, MEMBER_LABELS, MemberOverride, PlmDecisionRow, PlmMember } from '@/lib/plm-types';
 
 interface Detail {
   group: Record<string, any>;
   members: PlmMember[];
-  nearest_refs: { rank: number; uid: string; f_id: string; similarity: number; ecod_domain_id: string | null; f_name: string | null }[];
+  nearest_refs: { rank: number; uid: string; f_id: string; similarity: number; ecod_domain_id: string | null; f_name: string | null; sequence: string | null }[];
   atlas_examples: { rank: number; cluster_name: string; uniprot_acc: string | null; range: string | null; similarity: number; same_protein_in_production: boolean }[];
   decisions: PlmDecisionRow[];
   previous_run_decisions: { jaccard: number; prev_group_key: string; prev_run_id: string; decision: string; target_f: string | null; notes: string | null; created_at: string; curator: string }[];
@@ -25,13 +28,17 @@ const LABEL: Record<string, string> = {
 };
 const MLABEL: Record<string, string> = { fragment: 'Fragment', wrong_t: 'Wrong T-group', belongs_elsewhere: 'Belongs to another F' };
 const f3 = (x: number | null | undefined) => (x == null ? '–' : x.toFixed(3));
+const memberView = (m: PlmMember) => ({
+  uid: m.uid, label: `member ${m.ecod_domain_id ?? m.uid}`,
+  header: `${m.ecod_domain_id ?? m.uid} uid=${m.uid} range=${m.range ?? ''}`, seq: m.domain_seq,
+});
 
 export default function PlmCandidateDetail() {
   const { id } = useParams<{ id: string }>();
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [curator, setCurator] = useState<{ display_name: string } | null>(null);
-  const [view, setView] = useState<{ uid: string; label: string } | null>(null);
+  const [view, setView] = useState<{ uid: string; label: string; header: string; seq: string | null } | null>(null);
   // form
   const [decision, setDecision] = useState('');
   const [targetF, setTargetF] = useState('');
@@ -47,7 +54,7 @@ export default function PlmCandidateDetail() {
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
       setD(j);
       setError(null);
-      setView((v) => v ?? (j.members[0] ? { uid: j.members[0].uid, label: `member ${j.members[0].ecod_domain_id ?? j.members[0].uid}` } : null));
+      setView((v) => v ?? (j.members[0] ? memberView(j.members[0]) : null));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -141,9 +148,10 @@ export default function PlmCandidateDetail() {
                   {d.members.map((m) => (
                     <tr key={m.uid} className={`border-t ${view?.uid === m.uid ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
                       <td className="px-3 py-1.5 font-mono">
-                        <button className="text-blue-700 hover:underline" onClick={() => setView({ uid: m.uid, label: `member ${m.ecod_domain_id ?? m.uid}` })}>
+                        <button className="text-blue-700 hover:underline" onClick={() => setView(memberView(m))}>
                           {m.ecod_domain_id ?? m.uid}</button>
                         <div className="text-xs text-gray-400">uid {m.uid}{m.f40_members && m.f40_members > 1 ? ` · F40 cluster of ${m.f40_members}` : ''}</div>
+                        <ExtLinks links={domainLinks(m.ecod_domain_id)} />
                       </td>
                       <td className="px-3 py-1.5">{m.source.toUpperCase()}</td>
                       <td className="px-3 py-1.5 font-mono text-xs">{m.range}</td>
@@ -174,10 +182,15 @@ export default function PlmCandidateDetail() {
               <h2 className="px-4 py-2 border-b font-semibold">Closest reps of the nearest existing F-group</h2>
               <ul className="divide-y text-sm">
                 {d.nearest_refs.map((r) => (
-                  <li key={r.rank} className={`px-4 py-1.5 flex justify-between ${view?.uid === r.uid ? 'bg-blue-50' : ''}`}>
-                    <button className="font-mono text-blue-700 hover:underline" onClick={() => setView({ uid: r.uid, label: `reference ${r.ecod_domain_id ?? r.uid} (${r.f_id})` })}>
-                      {r.ecod_domain_id ?? r.uid}</button>
-                    <span className="text-gray-500">{r.f_id} · {f3(r.similarity)}</span>
+                  <li key={r.rank} className={`px-4 py-1.5 ${view?.uid === r.uid ? 'bg-blue-50' : ''}`}>
+                    <div className="flex justify-between">
+                      <button className="font-mono text-blue-700 hover:underline" onClick={() => setView({
+                        uid: r.uid, label: `reference ${r.ecod_domain_id ?? r.uid} (${r.f_id})`,
+                        header: `${r.ecod_domain_id ?? r.uid} uid=${r.uid} F=${r.f_id}`, seq: r.sequence })}>
+                        {r.ecod_domain_id ?? r.uid}</button>
+                      <span className="text-gray-500">{r.f_id} · {f3(r.similarity)}</span>
+                    </div>
+                    <ExtLinks links={domainLinks(r.ecod_domain_id)} />
                   </li>))}
                 {d.nearest_refs.length === 0 && <li className="px-4 py-2 text-gray-400">None</li>}
               </ul>
@@ -186,9 +199,12 @@ export default function PlmCandidateDetail() {
               <h2 className="px-4 py-2 border-b font-semibold">Top ATLAS supporters</h2>
               <ul className="divide-y text-sm">
                 {d.atlas_examples.map((a) => (
-                  <li key={a.rank} className="px-4 py-1.5 flex justify-between">
-                    <span className="font-mono">{a.uniprot_acc}{a.same_protein_in_production && <span title="Same protein is already a production chain" className="text-amber-600">*</span>} <span className="text-gray-500">{a.range}</span></span>
-                    <span className="text-gray-500">{f3(a.similarity)}</span>
+                  <li key={a.rank} className="px-4 py-1.5">
+                    <div className="flex justify-between">
+                      <span className="font-mono">{a.uniprot_acc}{a.same_protein_in_production && <span title="Same protein is already a production chain" className="text-amber-600">*</span>} <span className="text-gray-500">{a.range}</span></span>
+                      <span className="text-gray-500">{f3(a.similarity)}</span>
+                    </div>
+                    <ExtLinks links={uniprotLinks(a.uniprot_acc)} />
                   </li>))}
                 {d.atlas_examples.length === 0 && <li className="px-4 py-2 text-gray-400">No ATLAS support</li>}
               </ul>
@@ -198,7 +214,12 @@ export default function PlmCandidateDetail() {
         </div>
 
         <div className="space-y-6">
-          {view && <DomainStructureViewer url={`/api/curation/plm-candidates/structure/${view.uid}`} label={view.label} />}
+          {view && (
+            <div className="space-y-3">
+              <DomainStructureViewer url={`/api/curation/plm-candidates/structure/${view.uid}`} label={view.label} />
+              <SequencePanel header={view.header} sequence={view.seq} />
+            </div>
+          )}
 
           <section className="bg-white rounded-lg shadow border p-4 space-y-3">
             <h2 className="font-semibold">Your decision</h2>

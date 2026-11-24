@@ -39,9 +39,11 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     );
 
     const refs = await query(
-      `SELECT n.rank, n.uid::text AS uid, n.f_id, n.similarity, d.domain_id AS ecod_domain_id, fc.name AS f_name
+      `SELECT n.rank, n.uid::text AS uid, n.f_id, n.similarity, d.domain_id AS ecod_domain_id, fc.name AS f_name,
+              ds.sequence
        FROM ecod_curation.plm_fcand_nearest_ref n
        LEFT JOIN ecod_commons.domains d ON d.ecod_uid = n.uid AND NOT d.is_obsolete
+       LEFT JOIN ecod_commons.domain_sequences ds ON ds.domain_id = d.id
        LEFT JOIN ecod_rep.cluster fc ON fc.id = n.f_id AND fc.type = 'F'
        WHERE n.group_fk = $1 ORDER BY n.rank`,
       [groupId]
