@@ -5,7 +5,11 @@
  * summary counts. Read-only. T- and F-group names joined from ecod_rep.cluster.
  *
  * Query params: shortlist (true|false: the novel shortlist, flag novel_shortlist), t_group, status (all | undecided | decided | disagreement | <decision>), near_existing (true|false),
- * flagged (true), min_size, min_atlas, search (group_key / nearest_f), sort_by, sort_order, limit, offset
+ * flagged (true), min_size, min_atlas, search (group_key / nearest_f), tier (A|B|C|none), sort_by, sort_order, limit, offset
+ *
+ * Pre-curation evidence (spec5, Phase 9F): tier and flags from the latest evidence pass per group
+ * (ecod_curation.plm_fcand_evidence_v_latest_group). Before that view exists the columns are null and tier filters
+ * match nothing.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -21,7 +25,15 @@ const SORTS: Record<string, string> = {
   group_key: 'g.group_key',
   t_group: 'g.t_group',
   n_curators: 'n_curators',
+  tier: 'e.tier',
 };
+
+const EVIDENCE_VIEW = 'ecod_curation.plm_fcand_evidence_v_latest_group';
+
+async function hasEvidence(): Promise<boolean> {
+  const r = await query<{ ok: boolean }>(`SELECT to_regclass($1) IS NOT NULL AS ok`, [EVIDENCE_VIEW]);
+  return r.rows[0]?.ok ?? false;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,6 +45,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No active pLM candidate run loaded' }, { status: 404 });
     }
     const run = runRes.rows[0];
+    const evidence = await hasEvidence();
 
     const cond: string[] = ['g.run_fk = $1'];
     const params: (string | number | boolean)[] = [run.id];
@@ -58,6 +71,12 @@ export async function GET(request: NextRequest) {
       params.push(`%${search}%`);
       cond.push(`(g.group_key ILIKE $${params.length} OR g.nearest_f ILIKE $${params.length})`);
     }
+    const tier = sp.get('tier');
+    if (tier && ['A', 'B', 'C'].includes(tier)) {
+      if (evidence) add('e.tier = ?', tier); else cond.push('false');
+    } else if (tier === 'none') {
+      if (evidence) cond.push('e.tier IS NULL');
+    }
     const status = sp.get('status') || 'all';
     if (status === 'undecided') cond.push('d.n_curators IS NULL');
     else if (status === 'decided') cond.push('d.n_curators > 0');
@@ -66,7 +85,9 @@ export async function GET(request: NextRequest) {
 
     const sortKey = SORTS[sp.get('sort_by') || 'priority'] ? sp.get('sort_by') || 'priority' : 'priority';
     const dir = sp.get('sort_order') === 'asc' ? 'ASC' : 'DESC';
-    const order = sortKey === 'priority' ? SORTS.priority : `${SORTS[sortKey]} ${dir} NULLS LAST, g.group_key`;
+    // tier sorts C first on "desc" (most to check first), A first on "asc"
+    const sortCol = sortKey === 'tier' ? (evidence ? `e.tier` : 'NULL') : SORTS[sortKey];
+    const order = sortKey === 'priority' ? SORTS.priority : `${sortCol} ${dir} NULLS LAST, g.group_key`;
     const limit = Math.min(Math.max(parseInt(sp.get('limit') || '50'), 1), 200);
     const offset = Math.max(parseInt(sp.get('offset') || '0'), 0);
 
@@ -79,14 +100,18 @@ export async function GET(request: NextRequest) {
       ) d ON d.group_fk = g.id
       LEFT JOIN ecod_rep.cluster tc ON tc.id = g.t_group AND tc.type = 'T'
       LEFT JOIN ecod_rep.cluster fc ON fc.id = g.nearest_f AND fc.type = 'F'
+      ${evidence ? `LEFT JOIN ${EVIDENCE_VIEW} e ON e.group_fk = g.id` : ''}
       WHERE ${cond.join(' AND ')}`;
+    const evCols = evidence
+      ? 'e.tier, e.flags_c, e.flags_b, e.flags_info, e.evidence_version'
+      : 'NULL::text AS tier, NULL::text[] AS flags_c, NULL::text[] AS flags_b, NULL::text[] AS flags_info, NULL::text AS evidence_version';
 
     const rows = await query<PlmGroupRow>(
       `SELECT g.id, g.group_key, g.t_group, tc.name AS t_name, g.size, g.n_pdb, g.n_afdb, g.f40_domains,
               g.atlas_support, g.atlas_support_distinct, g.nearest_f, fc.name AS nearest_f_name, g.nearest_f_share,
               g.median_s1, g.near_existing, g.flags,
               coalesce(d.n_curators, 0) AS n_curators, coalesce(d.decisions, '{}') AS decisions,
-              CASE WHEN d.n_curators IS NULL THEN NULL ELSE d.n_distinct = 1 END AS agreement
+              CASE WHEN d.n_curators IS NULL THEN NULL ELSE d.n_distinct = 1 END AS agreement, ${evCols}
        ${from}
        ORDER BY ${order}
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -105,6 +130,17 @@ export async function GET(request: NextRequest) {
       [run.id]
     );
 
+    const tiers = evidence
+      ? (await query<{ tier: string; groups: number; decided: number }>(
+          `SELECT e.tier, count(*)::int AS groups, count(d.group_fk)::int AS decided
+           FROM ecod_curation.plm_fcand_group g
+           JOIN ${EVIDENCE_VIEW} e ON e.group_fk = g.id
+           LEFT JOIN (SELECT DISTINCT group_fk FROM ecod_curation.plm_fcand_decision) d ON d.group_fk = g.id
+           WHERE g.run_fk = $1 GROUP BY e.tier ORDER BY e.tier`,
+          [run.id]
+        )).rows
+      : [];
+
     return NextResponse.json({
       run,
       groups: rows.rows,
@@ -112,6 +148,7 @@ export async function GET(request: NextRequest) {
       limit,
       offset,
       summary: summary.rows,
+      tiers,
     });
   } catch (error) {
     console.error('pLM candidates list API error:', error);

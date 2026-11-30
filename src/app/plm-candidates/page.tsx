@@ -4,17 +4,19 @@
  * pLM F-candidates: queue of candidate new F-groups from the fgroup_plm_2027 pipeline (spec4, Phase 8D).
  * Groups of .0 domains that the embedding model could not assign to an existing F-group, grouped within their
  * T-group. Default order: groups that sit close to an existing F-group (possible missed assignments) first,
- * then by size x ATLAS support.
+ * then by size x ATLAS support. Pre-curation tier (A/B/C) and evidence flags from spec5 Phase 9F.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { DECISIONS, PlmGroupRow, PlmRun } from '@/lib/plm-types';
+import { EvidenceBadges, TIER_TITLE, TierBadge } from '@/components/PlmEvidence';
+import { DECISIONS, PlmGroupRow, PlmRun, TIERS } from '@/lib/plm-types';
 
 interface Summary { t_group: string; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number }
-interface ApiResponse { run: PlmRun; groups: PlmGroupRow[]; total: number; summary: Summary[] }
+interface ApiResponse { run: PlmRun; groups: PlmGroupRow[]; total: number; summary: Summary[]; tiers: { tier: string; groups: number; decided: number }[] }
 
 const PAGE = 50;
+
 const LABEL: Record<string, string> = {
   new_f: 'New F-group', existing_f: 'Existing F-group', split: 'Split', problem: 'Problem', unsure: 'Unsure',
 };
@@ -31,6 +33,7 @@ export default function PlmCandidatesPage() {
   const [shortlist, setShortlist] = useState(true);
   const [minSize, setMinSize] = useState(3);
   const [search, setSearch] = useState('');
+  const [tier, setTier] = useState('');
   const [sortBy, setSortBy] = useState('priority');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
@@ -45,6 +48,7 @@ export default function PlmCandidatesPage() {
     if (shortlist) q.set('shortlist', 'true');
     if (minSize > 3) q.set('min_size', String(minSize));
     if (search.trim()) q.set('search', search.trim());
+    if (tier) q.set('tier', tier);
     try {
       const r = await fetch(`/api/curation/plm-candidates?${q}`);
       const j = await r.json();
@@ -56,10 +60,10 @@ export default function PlmCandidatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, tGroup, status, nearExisting, flagged, shortlist, minSize, search, sortBy, sortOrder]);
+  }, [page, tGroup, status, nearExisting, flagged, shortlist, minSize, search, tier, sortBy, sortOrder]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setPage(1); }, [tGroup, status, nearExisting, flagged, shortlist, minSize, search, sortBy, sortOrder]);
+  useEffect(() => { setPage(1); }, [tGroup, status, nearExisting, flagged, shortlist, minSize, search, tier, sortBy, sortOrder]);
 
   const sortOn = (col: string) => {
     if (sortBy === col) setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
@@ -128,6 +132,16 @@ export default function PlmCandidatesPage() {
             {DECISIONS.map((d) => <option key={d} value={d}>{LABEL[d]}</option>)}
           </select>
         </label>
+        <label className="text-sm" title="Pre-curation tier from TED, Pfam, HHsearch and Foldseek evidence (shortlist only so far)">Tier<br />
+          <select className="border rounded px-2 py-1" value={tier} onChange={(e) => setTier(e.target.value)}>
+            <option value="">All</option>
+            {TIERS.map((t) => {
+              const n = data?.tiers?.find((x) => x.tier === t);
+              return <option key={t} value={t}>{TIER_TITLE[t].split(':')[0]}{n ? ` (${n.groups})` : ''}</option>;
+            })}
+            <option value="none">No evidence yet</option>
+          </select>
+        </label>
         <label className="text-sm">Close to existing F<br />
           <select className="border rounded px-2 py-1" value={nearExisting} onChange={(e) => setNearExisting(e.target.value)}>
             <option value="">Any</option><option value="true">Yes</option><option value="false">No</option>
@@ -153,6 +167,7 @@ export default function PlmCandidatesPage() {
           <thead className="bg-gray-50 text-gray-600">
             <tr>
               <th className="px-3 py-2 text-left cursor-pointer" onClick={() => sortOn('group_key')}>Group{arrow('group_key')}</th>
+              <th className="px-3 py-2 text-left cursor-pointer" title="Pre-curation tier" onClick={() => sortOn('tier')}>Tier{arrow('tier')}</th>
               <th className="px-3 py-2 text-left cursor-pointer" onClick={() => sortOn('t_group')}>T-group{arrow('t_group')}</th>
               <th className="px-3 py-2 text-right cursor-pointer" onClick={() => sortOn('size')}>Reps{arrow('size')}</th>
               <th className="px-3 py-2 text-right cursor-pointer" onClick={() => sortOn('atlas_support')}>ATLAS{arrow('atlas_support')}</th>
@@ -164,10 +179,13 @@ export default function PlmCandidatesPage() {
             </tr>
           </thead>
           <tbody>
-            {loading && !data && <tr><td colSpan={9} className="px-3 py-6 text-center text-gray-400">Loading…</td></tr>}
+            {loading && !data && <tr><td colSpan={10} className="px-3 py-6 text-center text-gray-400">Loading…</td></tr>}
             {data?.groups.map((g) => (
               <tr key={g.id} className="border-t hover:bg-blue-50">
                 <td className="px-3 py-2 font-mono"><Link className="text-blue-700 hover:underline" href={`/plm-candidates/${g.id}`}>{g.group_key}</Link></td>
+                <td className="px-3 py-2">{g.tier
+                  ? <TierBadge tier={g.tier} />
+                  : <span className="text-gray-300">–</span>}</td>
                 <td className="px-3 py-2" title={g.t_name ?? ''}>{g.t_group}</td>
                 <td className="px-3 py-2 text-right">{g.size}<span className="text-gray-400 text-xs"> ({g.n_pdb} PDB)</span></td>
                 <td className="px-3 py-2 text-right">{g.atlas_support_distinct.toLocaleString()}</td>
@@ -175,11 +193,12 @@ export default function PlmCandidatesPage() {
                   {g.nearest_f_name && <span className="text-gray-500"> {g.nearest_f_name}</span>}</td>
                 <td className="px-3 py-2 text-right">{g.nearest_f_share != null ? `${Math.round(g.nearest_f_share * 100)}%` : '–'}</td>
                 <td className="px-3 py-2 text-right">{g.median_s1 != null ? g.median_s1.toFixed(3) : '–'}</td>
-                <td className="px-3 py-2 space-x-1">
+                <td className="px-3 py-2"><div className="flex flex-wrap gap-1">
                   {g.flags.includes('novel_shortlist') && <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs">shortlist</span>}
                   {g.near_existing && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">close to existing</span>}
                   {g.flags.filter((f) => f.startsWith('t_flagged')).map((f) => <span key={f} className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-xs">flagged T</span>)}
-                </td>
+                  <EvidenceBadges c={g.flags_c} b={g.flags_b} info={g.flags_info} />
+                </div></td>
                 <td className="px-3 py-2">
                   {g.n_curators === 0 ? <span className="text-gray-400">–</span> : (
                     <span className={g.agreement ? '' : 'text-red-700'}>
@@ -190,7 +209,7 @@ export default function PlmCandidatesPage() {
                 </td>
               </tr>
             ))}
-            {data && data.groups.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-gray-400">No groups match these filters</td></tr>}
+            {data && data.groups.length === 0 && <tr><td colSpan={10} className="px-3 py-6 text-center text-gray-400">No groups match these filters</td></tr>}
           </tbody>
         </table>
       </div>

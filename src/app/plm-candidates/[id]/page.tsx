@@ -3,6 +3,7 @@
 /**
  * pLM F-candidates: one candidate group (spec4, Phase 8D). Members, the nearest existing F-group's closest reps,
  * ATLAS supporters, a structure viewer, the decision form (with per-member overrides) and the decision history.
+ * Evidence panel and member evidence column: pre-curation evidence of spec5 (TED, taxonomy, Pfam, HHsearch, Foldseek).
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,8 +12,9 @@ import { useParams } from 'next/navigation';
 import DomainStructureViewer from '@/components/DomainStructureViewer';
 import ExtLinks from '@/components/ExtLinks';
 import SequencePanel from '@/components/SequencePanel';
-import { domainLinks, uniprotLinks } from '@/lib/plm-links';
-import { DECISIONS, MEMBER_LABELS, MemberOverride, PlmDecisionRow, PlmMember } from '@/lib/plm-types';
+import { EvidenceBadges, TierBadge } from '@/components/PlmEvidence';
+import { domainLinks, pdbChainLinks, pfamLinks, uniprotLinks } from '@/lib/plm-links';
+import { DECISIONS, MEMBER_LABELS, MemberOverride, PlmDecisionRow, PlmEvidenceGroup, PlmEvidenceMember, PlmMember } from '@/lib/plm-types';
 
 interface Detail {
   group: Record<string, any>;
@@ -20,6 +22,8 @@ interface Detail {
   nearest_refs: { rank: number; uid: string; f_id: string; similarity: number; ecod_domain_id: string | null; f_name: string | null; sequence: string | null }[];
   atlas_examples: { rank: number; cluster_name: string; uniprot_acc: string | null; range: string | null; similarity: number; same_protein_in_production: boolean }[];
   decisions: PlmDecisionRow[];
+  evidence: PlmEvidenceGroup | null;
+  member_evidence: PlmEvidenceMember[];
   previous_run_decisions: { jaccard: number; prev_group_key: string; prev_run_id: string; decision: string; target_f: string | null; notes: string | null; created_at: string; curator: string }[];
 }
 
@@ -28,6 +32,96 @@ const LABEL: Record<string, string> = {
 };
 const MLABEL: Record<string, string> = { fragment: 'Fragment', wrong_t: 'Wrong T-group', belongs_elsewhere: 'Belongs to another F' };
 const f3 = (x: number | null | undefined) => (x == null ? '–' : x.toFixed(3));
+const pct = (x: number | null | undefined) => (x == null ? '–' : `${Math.round(x * 100)}%`);
+const TED_STYLE: Record<string, string> = {
+  match: 'text-green-700', partial: 'text-yellow-700', part_of: 'text-yellow-700', spans: 'text-orange-700',
+  uncalled: 'text-red-700', not_afdb: 'text-gray-400', seq_mismatch: 'text-gray-400',
+};
+const TED_TITLE: Record<string, string> = {
+  match: 'A TED domain matches the member (>= 0.7 reciprocal coverage)',
+  partial: 'A TED domain overlaps the member only partly',
+  part_of: 'The member lies inside a larger TED domain',
+  spans: 'The member spans two or more TED domains',
+  uncalled: 'TED calls no domain over most of the member',
+  not_afdb: 'PDB member: no TED data',
+  seq_mismatch: 'Sequence differs from the AFDB model: coordinates not compared',
+};
+
+function Fact({ k, v, title }: { k: string; v: React.ReactNode; title?: string }) {
+  return <div className="flex justify-between gap-3" title={title}><span className="text-gray-500">{k}</span><span className="text-right">{v}</span></div>;
+}
+
+function EvidencePanel({ e }: { e: PlmEvidenceGroup }) {
+  const x = e.detail;
+  return (
+    <section className="bg-white rounded-lg shadow border">
+      <div className="px-4 py-2 border-b flex flex-wrap items-center gap-2">
+        <h2 className="font-semibold mr-2">Evidence</h2>
+        <TierBadge tier={e.tier} long />
+        <EvidenceBadges c={e.flags_c} b={e.flags_b} info={e.flags_info} />
+        <span className="ml-auto text-xs text-gray-400">evidence {e.evidence_version} · hover a badge for its meaning</span>
+      </div>
+      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4 p-4 text-sm">
+        <div className="space-y-1">
+          <h3 className="font-medium text-gray-700">TED and CATH</h3>
+          <Fact k="Members matching a TED domain" v={pct(x.ted_match_frac)} />
+          <Fact k="Most common TED status" v={x.ted_majority ?? '–'} />
+          <Fact k="Best TED domain has a CATH label" v={pct(x.cath_h_frac)} />
+          <Fact k="Dominant CATH superfamily" v={<span className="font-mono">{e.cath_dominant ?? '–'}</span>} />
+        </div>
+        <div className="space-y-1">
+          <h3 className="font-medium text-gray-700">Taxonomy</h3>
+          <Fact k="Distinct genera" v={x.n_genera_eff ?? '–'} />
+          <Fact k="Phyla" v={x.n_phyla ?? '–'} />
+          <Fact k="Largest share of one organism" v={pct(x.dominant_taxid_share)} />
+          {x.top_organisms && <div className="text-xs text-gray-500 pt-1">{String(x.top_organisms)}</div>}
+        </div>
+        <div className="space-y-1">
+          <h3 className="font-medium text-gray-700">Profile hits (HHsearch, prob ≥ 90)</h3>
+          <Fact k="Members hitting a same-T ECOD F-group" v={pct(x.ecod_same_t_frac)} />
+          {e.ecod_same_t_dominant && <Fact k="Most hit" title={x.dominant_new_in_v296 ? 'This F-group was created in ECOD v296' : undefined}
+            v={<span><span className="font-mono">{e.ecod_same_t_dominant}</span>{e.ecod_same_t_dominant_name ? ` ${e.ecod_same_t_dominant_name}` : ''}
+              {' '}({pct(e.ecod_same_t_share)}){x.dominant_new_in_v296 && <span className="ml-1 px-1 rounded bg-blue-50 text-blue-700 text-xs">new in v296</span>}</span>} />}
+          <Fact k="Members hitting another T-group" v={pct(x.ecod_other_t_frac)} />
+          {e.pfam_same_t_acc && <Fact k="Same-T Pfam family"
+            v={<span><span className="font-mono">{e.pfam_same_t_acc}</span> ({pct(x.pfam_same_t_share)}) → <span className="font-mono">{e.pfam_same_t_f ?? '–'}</span>
+              {e.pfam_same_t_f_name ? ` ${e.pfam_same_t_f_name}` : ''} <ExtLinks links={pfamLinks(e.pfam_same_t_acc)} /></span>} />}
+          {!e.pfam_same_t_acc && x.pfam_hh_dominant && <Fact k="Most hit Pfam family"
+            v={<span><span className="font-mono">{x.pfam_hh_dominant}</span> ({pct(x.pfam_hh_dominant_share)}) <ExtLinks links={pfamLinks(x.pfam_hh_dominant)} /></span>} />}
+          <Fact k="Members with a PDB (pdb70) hit" v={pct(x.pdb70_hit_frac)} />
+          <Fact k="Covered by Pfam (hmmscan, GA)" v={<span>{pct(x.pfam_covered_frac)}{x.pfam_dominant ? ` · ${x.pfam_dominant}${x.pfam_dominant_name ? ' ' + x.pfam_dominant_name : ''}` : ''}</span>} />
+        </div>
+        <div className="space-y-1">
+          <h3 className="font-medium text-gray-700">Structure and length</h3>
+          <Fact k="Median TM-score (Foldseek, core)" v={f3(x.tm_core_median)} />
+          <Fact k="TM-score vs. expected at this identity" title="Group median of (TM-score minus the median for existing F-groups at the same sequence identity); flagged below -0.05"
+            v={e.tm_core_resid == null ? '–' : (e.tm_core_resid >= 0 ? '+' : '') + e.tm_core_resid.toFixed(3)} />
+          <Fact k="Structural outlier members" v={x.n_outliers ?? '–'} />
+          <Fact k="Median length (× H-group median)" v={x.len_ratio_median == null ? '–' : `${Number(x.len_ratio_median).toFixed(2)}×`} />
+          <Fact k="Length range" v={x.len_min != null ? `${x.len_min}–${x.len_max} (${Number(x.len_spread).toFixed(1)}×)` : '–'} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MemberEvidence({ m }: { m: PlmEvidenceMember | undefined }) {
+  if (!m) return <span className="text-gray-300">–</span>;
+  return (
+    <div className="text-xs space-y-0.5 min-w-40">
+      <div>
+        <span title={m.ted_status ? TED_TITLE[m.ted_status] : undefined} className={`font-medium ${TED_STYLE[m.ted_status ?? ''] ?? ''}`}>TED {m.ted_status ?? '–'}</span>
+        {m.best_cath && <span className="text-gray-500"> · CATH {m.best_cath}</span>}
+        {m.struct_outlier && <span title="Structural outlier within the group" className="ml-1 px-1 rounded bg-yellow-50 text-yellow-800">struct outlier</span>}
+        {m.len_atypical && <span title="Length unusual for this group" className="ml-1 px-1 rounded bg-yellow-50 text-yellow-800">length</span>}
+      </div>
+      {m.ecod_best_f && <div title={`Best ECOD F-group hit (${m.detail?.ecod_best_place ?? ''})`}>ECOD <span className="font-mono">{m.ecod_best_f}</span> <span className="text-gray-500">{m.ecod_best_prob?.toFixed(0)}</span></div>}
+      {m.pfam_hh_best && <div>Pfam <span className="font-mono">{m.pfam_hh_best}</span>{m.detail?.pfam_hh_best_name ? ` ${m.detail.pfam_hh_best_name}` : ''} <span className="text-gray-500">{m.pfam_hh_best_prob?.toFixed(0)}</span> <ExtLinks links={pfamLinks(m.pfam_hh_best)} /></div>}
+      {m.pdb70_best && <div>PDB <span className="font-mono">{m.pdb70_best}</span> <span className="text-gray-500">{m.pdb70_best_prob?.toFixed(0)}</span>{m.detail?.pdb70_best_f ? <span className="text-gray-500"> ({m.detail.pdb70_best_f})</span> : ''} <ExtLinks links={pdbChainLinks(m.pdb70_best)} /></div>}
+      {m.organism && <div className="text-gray-400 italic truncate max-w-56" title={m.organism}>{m.organism}</div>}
+    </div>
+  );
+}
 const memberView = (m: PlmMember) => ({
   uid: m.uid, label: `member ${m.ecod_domain_id ?? m.uid}`,
   header: `${m.ecod_domain_id ?? m.uid} uid=${m.uid} range=${m.range ?? ''}`, seq: m.domain_seq,
@@ -66,6 +160,7 @@ export default function PlmCandidateDetail() {
   }, []);
 
   const g = d?.group;
+  const memberEv = useMemo(() => new Map((d?.member_evidence ?? []).map((x) => [x.member_fk, x])), [d]);
   const latestByCurator = useMemo(() => {
     const seen = new Set<number>();
     return (d?.decisions ?? []).filter((x) => (seen.has(x.curator_id) ? false : (seen.add(x.curator_id), true)));
@@ -132,6 +227,8 @@ export default function PlmCandidateDetail() {
             </div>))}
       </div>
 
+      {d.evidence && <EvidencePanel e={d.evidence} />}
+
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <section className="bg-white rounded-lg shadow border">
@@ -142,7 +239,9 @@ export default function PlmCandidateDetail() {
                   <th className="px-3 py-2 text-left">Domain</th><th className="px-3 py-2 text-left">Source</th>
                   <th className="px-3 py-2 text-left">Range</th><th className="px-3 py-2 text-right">Length (× H median)</th>
                   <th className="px-3 py-2 text-right">Similarity</th><th className="px-3 py-2 text-left">Nearest F</th>
-                  <th className="px-3 py-2 text-left">Flags</th><th className="px-3 py-2 text-left">Override</th>
+                  <th className="px-3 py-2 text-left">Flags</th>
+                  {d.evidence && <th className="px-3 py-2 text-left" title="TED status, best HHsearch hits (ECOD, Pfam, PDB) with probability">Evidence</th>}
+                  <th className="px-3 py-2 text-left">Override</th>
                 </tr></thead>
                 <tbody>
                   {d.members.map((m) => (
@@ -159,6 +258,7 @@ export default function PlmCandidateDetail() {
                       <td className="px-3 py-1.5 text-right">{f3(m.s1)}</td>
                       <td className="px-3 py-1.5 font-mono text-xs">{m.vote_f}</td>
                       <td className="px-3 py-1.5 text-xs">{m.review_flags.join(', ')}</td>
+                      {d.evidence && <td className="px-3 py-1.5 align-top"><MemberEvidence m={memberEv.get(m.id)} /></td>}
                       <td className="px-3 py-1.5">
                         <select className="border rounded px-1 py-0.5 text-xs" value={overrides[m.uid]?.label ?? ''}
                           onChange={(e) => setOverride(m.uid, e.target.value)} disabled={!curator}>

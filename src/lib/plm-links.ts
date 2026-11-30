@@ -37,3 +37,15 @@ export function domainLinks(ecodDomainId: string | null | undefined): ExtLink[] 
   if (pdb) return pdbLinks(pdb[1]);
   return uniprotLinks(ecodDomainId.split('_')[0]);
 }
+
+/** Pfam family (now served by InterPro). */
+export function pfamLinks(acc: string | null | undefined): ExtLink[] {
+  if (!acc || !/^PF\d{5}$/.test(acc)) return [];
+  return [{ label: 'Pfam', href: `https://www.ebi.ac.uk/interpro/entry/pfam/${acc}/`, title: `Pfam ${acc} at InterPro` }];
+}
+
+/** pdb70 hit name, e.g. 4HF1_B. */
+export function pdbChainLinks(hit: string | null | undefined): ExtLink[] {
+  const m = hit?.match(/^([0-9][A-Za-z0-9]{3})_/);
+  return m ? pdbLinks(m[1]) : [];
+}

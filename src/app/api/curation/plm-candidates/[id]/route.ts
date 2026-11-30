@@ -3,12 +3,13 @@
  *
  * One candidate group: members, the nearest existing F-group's closest reps, top ATLAS supporters, all decisions
  * (with curator names), and decisions on overlapping groups of earlier runs (lineage; shown, never copied).
- * Read-only.
+ * Pre-curation evidence (spec5, Phase 9F): the latest evidence pass for the group and its members, or null
+ * before the plm_fcand_evidence_* tables exist or when the group has no pass. Read-only.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
-import { PlmDecisionRow, PlmMember } from '@/lib/plm-types';
+import { PlmDecisionRow, PlmEvidenceGroup, PlmEvidenceMember, PlmMember } from '@/lib/plm-types';
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -76,8 +77,42 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       [groupId]
     );
 
+    let evidence: PlmEvidenceGroup | null = null;
+    let memberEvidence: PlmEvidenceMember[] = [];
+    const ev = await query<{ ok: boolean }>(
+      `SELECT to_regclass('ecod_curation.plm_fcand_evidence_v_latest_group') IS NOT NULL AS ok`
+    );
+    if (ev.rows[0]?.ok) {
+      const e = await query<PlmEvidenceGroup & { evidence_run_fk: number }>(
+        `SELECT e.evidence_run_fk, e.evidence_version, e.tier, e.flags_c, e.flags_b, e.flags_info,
+                e.ecod_same_t_dominant, ec.name AS ecod_same_t_dominant_name, e.ecod_same_t_share,
+                e.pfam_same_t_acc, e.pfam_same_t_f, pc.name AS pfam_same_t_f_name, e.cath_dominant, e.tm_core_resid,
+                e.detail
+         FROM ecod_curation.plm_fcand_evidence_v_latest_group e
+         LEFT JOIN ecod_rep.cluster ec ON ec.id = e.ecod_same_t_dominant AND ec.type = 'F'
+         LEFT JOIN ecod_rep.cluster pc ON pc.id = e.pfam_same_t_f AND pc.type = 'F'
+         WHERE e.group_fk = $1`,
+        [groupId]
+      );
+      if (e.rows.length) {
+        const { evidence_run_fk, ...rest } = e.rows[0];
+        evidence = rest;
+        memberEvidence = (await query<PlmEvidenceMember>(
+          `SELECT em.member_fk, em.ted_status, em.best_ted_chopping, em.best_cath, em.organism, em.ecod_best_f,
+                  em.ecod_best_prob, em.pfam_hh_best, em.pfam_hh_best_prob, em.pdb70_best, em.pdb70_best_prob,
+                  em.struct_outlier, em.len_atypical, em.detail
+           FROM ecod_curation.plm_fcand_evidence_member em
+           JOIN ecod_curation.plm_fcand_member m ON m.id = em.member_fk
+           WHERE em.evidence_run_fk = $1 AND m.group_fk = $2`,
+          [evidence_run_fk, groupId]
+        )).rows;
+      }
+    }
+
     return NextResponse.json({
       group: g.rows[0],
+      evidence,
+      member_evidence: memberEvidence,
       members: members.rows,
       nearest_refs: refs.rows,
       atlas_examples: atlas.rows,
