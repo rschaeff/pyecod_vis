@@ -27,7 +27,7 @@ export const EVIDENCE_FLAGS: Record<string, { label: string; title: string }> = 
   extent_atypical: { label: 'length atypical', title: 'Median length or length spread is outside the range of existing F-groups' },
   narrow_taxa: { label: 'narrow taxa', title: 'Members come from one genus, or one organism holds >= 75% of them' },
   cath_known: { label: 'CATH known', title: 'Most members match a TED domain with a CATH superfamily label' },
-  pfam_named: { label: 'Pfam named', title: 'A named (non-DUF) Pfam family covers most members' },
+  pfam_named: { label: 'Pfam named', title: 'The dominant Pfam family (hmmscan or HHsearch) is not an ECOD F-group yet: a possible name for a new F-group' },
 };
 
 export interface PlmEvidenceGroup {
