@@ -108,6 +108,20 @@ The application connects to:
 
 Configuration is in `.env.local` - no changes needed as long as dione is accessible from leda.
 
+### Environment variables (`.env.local`)
+
+`.env.local` is not tracked by git (template: `.env.example`), so each checkout or worktree needs its own copy.
+The server reads it at startup: after changing it, restart (`./stop_server.sh && ./start_background.sh`); no rebuild needed.
+
+| Variable | Value on leda | Used by |
+|---|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` | `dione`, `45000`, `ecod_protein`, `ecod` | all database access (password from `~/.pgpass`) |
+| `SESSION_SECRET` | random string | curator sessions |
+| `STRUCTURE_BASE_PATH` | (see `.env.local`) | structure files for the curation views |
+| `PLM_DOMAIN_STRUCTURE_ROOT` | `/data/ecod/af2_pdb_domain_data` | pLM F-candidates structure viewer (`/api/curation/plm-candidates/structure/[uid]`); files at `<root>/<uid/100, 5 digits>/<uid, 9 digits>/<uid, 9 digits>.pdb` |
+
+If `PLM_DOMAIN_STRUCTURE_ROOT` is missing, the pLM structure viewer shows "PLM_DOMAIN_STRUCTURE_ROOT is not configured" (HTTP 503).
+
 ---
 
 ## Files Created
