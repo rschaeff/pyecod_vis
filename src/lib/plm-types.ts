@@ -89,6 +89,7 @@ export interface PlmGroupRow {
   median_s1: number | null;
   near_existing: boolean;
   flags: string[];
+  batch: 'pilot' | 'b2' | null; // spec6 batch (combined runs, Phase 10E); null before
   n_curators: number;
   decisions: string[];       // latest decision per curator
   agreement: boolean | null; // all curators agree (null if none)

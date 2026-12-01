@@ -4,12 +4,15 @@
  * Candidate new F-groups of the active pLM run (fgroup_plm_2027 spec4), with filters, sort, paging and
  * summary counts. Read-only. T- and F-group names joined from ecod_rep.cluster.
  *
- * Query params: shortlist (true|false: the novel shortlist, flag novel_shortlist), t_group, status (all | undecided | decided | disagreement | <decision>), near_existing (true|false),
+ * Query params: shortlist (true|false: the novel shortlist, flag novel_shortlist), batch (pilot|b2), t_group, status (all | undecided | decided | disagreement | <decision>), near_existing (true|false),
  * flagged (true), min_size, min_atlas, search (group_key / nearest_f), tier (A|B|C|none), sort_by, sort_order, limit, offset
  *
  * Pre-curation evidence (spec5, Phase 9F): tier and flags from the latest evidence pass per group
  * (ecod_curation.plm_fcand_evidence_v_latest_group). Before that view exists the columns are null and tier filters
  * match nothing.
+ *
+ * Batches (spec6, Phase 10E): plm_fcand_group.batch (pilot / b2) on combined runs. Before that column exists, or for
+ * runs loaded before 10E (batch NULL), batch is null and the batch filter matches nothing.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -35,6 +38,14 @@ async function hasEvidence(): Promise<boolean> {
   return r.rows[0]?.ok ?? false;
 }
 
+async function hasBatch(): Promise<boolean> {
+  const r = await query<{ ok: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'ecod_curation' AND table_name = 'plm_fcand_group' AND column_name = 'batch') AS ok`
+  );
+  return r.rows[0]?.ok ?? false;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const sp = new URL(request.url).searchParams;
@@ -46,6 +57,7 @@ export async function GET(request: NextRequest) {
     }
     const run = runRes.rows[0];
     const evidence = await hasEvidence();
+    const batched = await hasBatch();
 
     const cond: string[] = ['g.run_fk = $1'];
     const params: (string | number | boolean)[] = [run.id];
@@ -54,6 +66,10 @@ export async function GET(request: NextRequest) {
       cond.push(sql.replace('?', `$${params.length}`));
     };
 
+    const b = sp.get('batch');
+    if (b === 'pilot' || b === 'b2') {
+      if (batched) add('g.batch = ?', b); else cond.push('false');
+    }
     const t = sp.get('t_group');
     if (t) add('g.t_group = ?', t);
     const ne = sp.get('near_existing');
@@ -109,7 +125,7 @@ export async function GET(request: NextRequest) {
     const rows = await query<PlmGroupRow>(
       `SELECT g.id, g.group_key, g.t_group, tc.name AS t_name, g.size, g.n_pdb, g.n_afdb, g.f40_domains,
               g.atlas_support, g.atlas_support_distinct, g.nearest_f, fc.name AS nearest_f_name, g.nearest_f_share,
-              g.median_s1, g.near_existing, g.flags,
+              g.median_s1, g.near_existing, g.flags, ${batched ? 'g.batch' : 'NULL::text AS batch'},
               coalesce(d.n_curators, 0) AS n_curators, coalesce(d.decisions, '{}') AS decisions,
               CASE WHEN d.n_curators IS NULL THEN NULL ELSE d.n_distinct = 1 END AS agreement, ${evCols}
        ${from}
@@ -119,11 +135,12 @@ export async function GET(request: NextRequest) {
     );
     const total = await query<{ n: number }>(`SELECT count(*)::int AS n ${from}`, params);
 
-    const summary = await query<{ t_group: string; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number }>(
-      `SELECT g.t_group, count(*)::int AS groups, count(d.group_fk)::int AS decided,
+    const summary = await query<{ t_group: string; batch: string | null; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number; flagged: number }>(
+      `SELECT g.t_group, ${batched ? 'max(g.batch)' : 'NULL::text'} AS batch, count(*)::int AS groups, count(d.group_fk)::int AS decided,
               count(*) FILTER (WHERE g.near_existing)::int AS near_existing,
               count(*) FILTER (WHERE 'novel_shortlist' = ANY(g.flags))::int AS shortlist,
-              count(d.group_fk) FILTER (WHERE 'novel_shortlist' = ANY(g.flags))::int AS shortlist_decided
+              count(d.group_fk) FILTER (WHERE 'novel_shortlist' = ANY(g.flags))::int AS shortlist_decided,
+              count(*) FILTER (WHERE EXISTS (SELECT 1 FROM unnest(g.flags) f WHERE f LIKE 't_flagged:%'))::int AS flagged
        FROM ecod_curation.plm_fcand_group g
        LEFT JOIN (SELECT DISTINCT group_fk FROM ecod_curation.plm_fcand_decision) d ON d.group_fk = g.id
        WHERE g.run_fk = $1 GROUP BY g.t_group ORDER BY g.t_group`,

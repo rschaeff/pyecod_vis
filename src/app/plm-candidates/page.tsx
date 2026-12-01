@@ -12,7 +12,8 @@ import Link from 'next/link';
 import { EvidenceBadges, TIER_TITLE, TierBadge } from '@/components/PlmEvidence';
 import { DECISIONS, PlmGroupRow, PlmRun, TIERS } from '@/lib/plm-types';
 
-interface Summary { t_group: string; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number }
+interface Summary { t_group: string; batch: string | null; groups: number; decided: number; near_existing: number; shortlist: number; shortlist_decided: number; flagged: number }
+const BATCH_LABEL: Record<string, string> = { pilot: 'Pilot (7 T-groups)', b2: 'Batch 2 (25 T-groups)' };
 interface ApiResponse { run: PlmRun; groups: PlmGroupRow[]; total: number; summary: Summary[]; tiers: { tier: string; groups: number; decided: number }[] }
 
 const PAGE = 50;
@@ -27,6 +28,7 @@ export default function PlmCandidatesPage() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [tGroup, setTGroup] = useState('');
+  const [batch, setBatch] = useState('');
   const [status, setStatus] = useState('all');
   const [nearExisting, setNearExisting] = useState('');
   const [flagged, setFlagged] = useState(false);
@@ -42,6 +44,7 @@ export default function PlmCandidatesPage() {
     const q = new URLSearchParams({
       limit: String(PAGE), offset: String((page - 1) * PAGE), status, sort_by: sortBy, sort_order: sortOrder,
     });
+    if (batch) q.set('batch', batch);
     if (tGroup) q.set('t_group', tGroup);
     if (nearExisting) q.set('near_existing', nearExisting);
     if (flagged) q.set('flagged', 'true');
@@ -60,10 +63,10 @@ export default function PlmCandidatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, tGroup, status, nearExisting, flagged, shortlist, minSize, search, tier, sortBy, sortOrder]);
+  }, [page, batch, tGroup, status, nearExisting, flagged, shortlist, minSize, search, tier, sortBy, sortOrder]);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setPage(1); }, [tGroup, status, nearExisting, flagged, shortlist, minSize, search, tier, sortBy, sortOrder]);
+  useEffect(() => { setPage(1); }, [batch, tGroup, status, nearExisting, flagged, shortlist, minSize, search, tier, sortBy, sortOrder]);
 
   const sortOn = (col: string) => {
     if (sortBy === col) setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
@@ -72,11 +75,15 @@ export default function PlmCandidatesPage() {
   const arrow = (col: string) => (sortBy !== col ? <span className="text-gray-300 ml-1">↕</span>
     : <span className="ml-1">{sortOrder === 'asc' ? '↑' : '↓'}</span>);
 
-  const totalGroups = data?.summary.reduce((a, s) => a + s.groups, 0) ?? 0;
-  const decided = data?.summary.reduce((a, s) => a + s.decided, 0) ?? 0;
-  const nearTotal = data?.summary.reduce((a, s) => a + s.near_existing, 0) ?? 0;
-  const slTotal = data?.summary.reduce((a, s) => a + s.shortlist, 0) ?? 0;
-  const slDecided = data?.summary.reduce((a, s) => a + s.shortlist_decided, 0) ?? 0;
+  const inBatch = (s: Summary) => !batch || s.batch === batch;
+  const sm = data?.summary.filter(inBatch);
+  const batches = Array.from(new Set((data?.summary ?? []).map((s) => s.batch).filter((x): x is string => !!x))).sort().reverse();
+  const flaggedT = (sm ?? []).filter((s) => s.flagged > 0);
+  const totalGroups = sm?.reduce((a, s) => a + s.groups, 0) ?? 0;
+  const decided = sm?.reduce((a, s) => a + s.decided, 0) ?? 0;
+  const nearTotal = sm?.reduce((a, s) => a + s.near_existing, 0) ?? 0;
+  const slTotal = sm?.reduce((a, s) => a + s.shortlist, 0) ?? 0;
+  const slDecided = sm?.reduce((a, s) => a + s.shortlist_decided, 0) ?? 0;
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE)) : 1;
 
   return (
@@ -111,16 +118,26 @@ export default function PlmCandidatesPage() {
         </button>
         <button className={`text-left rounded-lg shadow border p-4 ${flagged ? 'ring-2 ring-red-400 bg-red-50' : 'bg-red-50 hover:ring-2 ring-red-300'}`}
           onClick={() => { setShortlist(false); setFlagged(!flagged); }}>
-          <div className="text-2xl font-bold text-red-700">{data?.summary.find((s) => s.t_group === '2008.1.1')?.groups ?? 0}</div>
-          <div className="text-sm text-red-700">In a flagged T-group (2008.1.1)</div>
+          <div className="text-2xl font-bold text-red-700">{flaggedT.reduce((a, s) => a + s.flagged, 0).toLocaleString()}</div>
+          <div className="text-sm text-red-700" title={flaggedT.map((s) => s.t_group).join(', ')}>
+            In a flagged T-group ({flaggedT.length <= 2 ? flaggedT.map((s) => s.t_group).join(', ') : `${flaggedT.length} T-groups`})
+          </div>
         </button>
       </div>
 
       <div className="bg-white rounded-lg shadow border p-4 mb-4 flex flex-wrap gap-4 items-end">
+        {batches.length > 0 && (
+          <label className="text-sm" title="Batch of T-groups (spec6): the 7 pilot T-groups or the 25 batch-2 T-groups">Batch<br />
+            <select className="border rounded px-2 py-1" value={batch} onChange={(e) => { setBatch(e.target.value); setTGroup(''); }}>
+              <option value="">All</option>
+              {batches.map((b) => <option key={b} value={b}>{BATCH_LABEL[b] ?? b}</option>)}
+            </select>
+          </label>
+        )}
         <label className="text-sm">T-group<br />
           <select className="border rounded px-2 py-1" value={tGroup} onChange={(e) => setTGroup(e.target.value)}>
             <option value="">All</option>
-            {data?.summary.map((s) => <option key={s.t_group} value={s.t_group}>{s.t_group} ({s.groups})</option>)}
+            {sm?.map((s) => <option key={s.t_group} value={s.t_group}>{s.t_group} ({s.groups})</option>)}
           </select>
         </label>
         <label className="text-sm">Status<br />
@@ -197,6 +214,7 @@ export default function PlmCandidatesPage() {
                   {g.flags.includes('novel_shortlist') && <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-xs">shortlist</span>}
                   {g.near_existing && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-xs">close to existing</span>}
                   {g.flags.filter((f) => f.startsWith('t_flagged')).map((f) => <span key={f} className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-xs">flagged T</span>)}
+                  {g.flags.filter((f) => f.startsWith('low_separation')).map((f) => <span key={f} title="Embeddings barely separate the F-groups of this T-group: treat 'far from every known F-group' with caution" className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 text-xs">low separation</span>)}
                   <EvidenceBadges c={g.flags_c} b={g.flags_b} info={g.flags_info} />
                 </div></td>
                 <td className="px-3 py-2">
