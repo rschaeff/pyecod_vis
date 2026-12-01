@@ -36,7 +36,8 @@ export default function ArchaeaProteinPage() {
 
   // Structure viewer
   const viewerRef = useRef<HTMLDivElement>(null);
-  const viewerInstanceRef = useRef<$3Dmol.GLViewer | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const viewerInstanceRef = useRef<any>(null);
   const [structureLoading, setStructureLoading] = useState(false);
   const [structureError, setStructureError] = useState<string | null>(null);
 

@@ -116,6 +116,12 @@ export default function Header() {
                   pLM F-candidates
                 </Link>
                 <Link
+                  href="/archaea/novel-folds"
+                  className="bg-green-600 hover:bg-green-700 px-4 py-2 rounded transition-colors"
+                >
+                  Novel Folds
+                </Link>
+                <Link
                   href="/stats"
                   className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded transition-colors"
                 >

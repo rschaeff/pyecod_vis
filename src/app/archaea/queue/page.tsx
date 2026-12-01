@@ -6,7 +6,7 @@
  * Paginated, filterable list of proteins pending curation
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import type { CurationQueueItem, QueueResponse } from '@/lib/archaea-types';
@@ -39,6 +39,14 @@ const SORT_OPTIONS = [
 ];
 
 export default function ArchaeaQueuePage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center items-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>}>
+      <ArchaeaQueueContent />
+    </Suspense>
+  );
+}
+
+function ArchaeaQueueContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 

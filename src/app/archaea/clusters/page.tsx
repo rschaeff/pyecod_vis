@@ -6,7 +6,7 @@
  * Browse and filter structural clusters
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import type { ArchaeaCluster } from '@/lib/archaea-types';
@@ -14,6 +14,14 @@ import type { ArchaeaCluster } from '@/lib/archaea-types';
 const PAGE_SIZE = 50;
 
 export default function ArchaeaClustersPage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center items-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>}>
+      <ArchaeaClustersContent />
+    </Suspense>
+  );
+}
+
+function ArchaeaClustersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 

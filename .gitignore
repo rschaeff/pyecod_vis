@@ -41,3 +41,7 @@ yarn-error.log*
 pyecod_vis.pid
 pyecod_vis.log
 nohup.out
+
+# Kept local (public repo): spec with connection details, unpublished manuscript drafts
+SPEC_NOVEL_ARCHAEAL_FOLDS.md
+docs/manuscript/
