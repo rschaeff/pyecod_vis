@@ -147,14 +147,16 @@ export async function GET(request: NextRequest) {
       [run.id]
     );
 
-    const tiers = evidence
+    // Tier counts follow the batch filter (the other summary cards are filtered by batch on the page).
+    const tierBatch = (b === 'pilot' || b === 'b2') ? b : null;
+    const tiers = evidence && !(tierBatch && !batched)
       ? (await query<{ tier: string; groups: number; decided: number }>(
           `SELECT e.tier, count(*)::int AS groups, count(d.group_fk)::int AS decided
            FROM ecod_curation.plm_fcand_group g
            JOIN ${EVIDENCE_VIEW} e ON e.group_fk = g.id
            LEFT JOIN (SELECT DISTINCT group_fk FROM ecod_curation.plm_fcand_decision) d ON d.group_fk = g.id
-           WHERE g.run_fk = $1 GROUP BY e.tier ORDER BY e.tier`,
-          [run.id]
+           WHERE g.run_fk = $1 ${tierBatch ? 'AND g.batch = $2' : ''} GROUP BY e.tier ORDER BY e.tier`,
+          tierBatch ? [run.id, tierBatch] : [run.id]
         )).rows
       : [];
 
