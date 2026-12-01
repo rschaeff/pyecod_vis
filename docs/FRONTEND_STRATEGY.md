@@ -686,7 +686,7 @@ const pool = new Pool({
   port: 45000,
   database: 'ecod_protein',
   user: 'ecod',
-  password: 'ecod#badmin',
+  // no password here: node-postgres reads ~/.pgpass (or PGPASSWORD)
   max: 20, // max connections
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 2000,
@@ -799,7 +799,7 @@ cd pyecod_vis
 npm install
 
 # Configure .env.local
-DATABASE_URL=postgresql://ecod:ecod#badmin@dione:45000/ecod_protein
+DATABASE_URL=postgresql://ecod@dione:45000/ecod_protein
 STRUCTURE_CACHE_DIR=/tmp/ecod_vis_cache/structures
 SESSION_SECRET=random_secret_key
 

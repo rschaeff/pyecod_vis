@@ -365,7 +365,7 @@ See `.env.local`:
 - `DB_PORT=45000`
 - `DB_NAME=ecod_protein`
 - `DB_USER=ecod`
-- `DB_PASSWORD="ecod#badmin"`
+- `DB_PASSWORD`: not set; the password comes from `~/.pgpass`
 
 ---
 
