@@ -51,6 +51,36 @@ function Fact({ k, v, title }: { k: string; v: React.ReactNode; title?: string }
   return <div className="flex justify-between gap-3" title={title}><span className="text-gray-500">{k}</span><span className="text-right">{v}</span></div>;
 }
 
+type Organism = { name: string; taxid: number | null; n: number };
+
+/** Organisms of the group's AFDB members: the three most common inline, every one in a collapsible list.
+ *  Evidence loaded before the full list existed has only `top_organisms` (the top three as text). */
+function Organisms({ list, top }: { list?: Organism[]; top?: string }) {
+  if (!list?.length) return top ? <div className="text-xs text-gray-500 pt-1">{String(top)}</div> : null;
+  const total = list.reduce((s, o) => s + o.n, 0);
+  const label = (o: Organism) => `${o.name} (${o.n})`;
+  return (
+    <div className="text-xs text-gray-500 pt-1">
+      <div>{list.slice(0, 3).map(label).join('; ')}</div>
+      {list.length > 3 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-blue-700 hover:underline">
+            All {list.length} organisms ({total} AFDB members)
+          </summary>
+          <ul className="mt-1 max-h-56 overflow-y-auto space-y-0.5 pr-1">
+            {list.map((o) => (
+              <li key={`${o.name}-${o.taxid}`} className="flex justify-between gap-2">
+                <span className="italic" title={o.taxid != null ? `NCBI taxid ${o.taxid}` : undefined}>{o.name}</span>
+                <span className="tabular-nums">{o.n}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function EvidencePanel({ e }: { e: PlmEvidenceGroup }) {
   const x = e.detail;
   return (
@@ -74,7 +104,7 @@ function EvidencePanel({ e }: { e: PlmEvidenceGroup }) {
           <Fact k="Distinct genera" v={x.n_genera_eff ?? '–'} />
           <Fact k="Phyla" v={x.n_phyla ?? '–'} />
           <Fact k="Largest share of one organism" v={pct(x.dominant_taxid_share)} />
-          {x.top_organisms && <div className="text-xs text-gray-500 pt-1">{String(x.top_organisms)}</div>}
+          <Organisms list={x.organisms} top={x.top_organisms} />
         </div>
         <div className="space-y-1">
           <h3 className="font-medium text-gray-700">Profile hits (HHsearch, prob ≥ 90)</h3>
